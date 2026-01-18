@@ -1,8 +1,9 @@
 from fastapi import FastAPI, Depends, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
-from typing import Annotated, List
+from typing import Annotated, List, Callable
 from fastapi.middleware.cors import CORSMiddleware
+from starlette.middleware.base import BaseHTTPMiddleware
 from sqlalchemy.orm import Session
 from sqlalchemy.exc import SQLAlchemyError, IntegrityError
 from DB.database import session
@@ -10,6 +11,8 @@ from DB.models import tables, pydantic_models as pm, response_models as rm
 from DB import queries
 import uvicorn
 import logging
+import time
+import uuid
 
 # Configure logging
 logging.basicConfig(level=logging.INFO)
@@ -84,6 +87,68 @@ async def general_exception_handler(request: Request, exc: Exception):
         status_code=500,
         content={"detail": "An unexpected error occurred. Please try again later."},
     )
+
+# ============================================================================
+# MIDDLEWARE FOR LOGGING AND REQUEST TRACKING
+# ============================================================================
+
+class LoggingMiddleware(BaseHTTPMiddleware):
+    """Middleware to log HTTP requests and responses with timing information"""
+    
+    async def dispatch(self, request: Request, call_next: Callable) -> JSONResponse:
+        # Generate unique request ID for tracking
+        request_id = str(uuid.uuid4())
+        request.state.request_id = request_id
+        
+        # Log incoming request
+        logger.info(
+            f"[{request_id}] Incoming {request.method} {request.url.path}",
+            extra={
+                "request_id": request_id,
+                "method": request.method,
+                "path": request.url.path,
+                "query_params": dict(request.query_params) if request.query_params else None
+            }
+        )
+        
+        # Track execution time
+        start_time = time.time()
+        
+        try:
+            response = await call_next(request)
+        except Exception as exc:
+            # Log exception and re-raise
+            execution_time = time.time() - start_time
+            logger.error(
+                f"[{request_id}] Exception in {request.method} {request.url.path}: {exc}",
+                extra={
+                    "request_id": request_id,
+                    "method": request.method,
+                    "path": request.url.path,
+                    "execution_time": execution_time,
+                    "error": str(exc)
+                },
+                exc_info=True
+            )
+            raise
+        
+        # Log response
+        execution_time = time.time() - start_time
+        logger.info(
+            f"[{request_id}] {request.method} {request.url.path} - Status: {response.status_code} - Time: {execution_time:.3f}s",
+            extra={
+                "request_id": request_id,
+                "method": request.method,
+                "path": request.url.path,
+                "status_code": response.status_code,
+                "execution_time": execution_time
+            }
+        )
+        
+        return response
+
+# Add logging middleware to the app
+app.add_middleware(LoggingMiddleware)
 
 origins = [
     'http://localhost:3306'
