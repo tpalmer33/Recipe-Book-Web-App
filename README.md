@@ -55,18 +55,10 @@ This project uses environment variables for sensitive configuration.
 
 ```env
 DB_HOST=localhost
+DB_PORT=port
 DB_USER=your_user
 DB_PASSWORD=your_password
 DB_NAME=recipebook
-```
-
-### `.env.example`
-
-```env
-DB_HOST=
-DB_USER=
-DB_PASSWORD=
-DB_NAME=
 ```
 
 Load environment variables using `python-dotenv`.
